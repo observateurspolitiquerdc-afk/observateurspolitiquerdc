@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio Observateurs</title>
+<meta name="theme-color" content="#0b1a3a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--navy:#0b1a3a;--card:#13285a;--red:#c8102e;--yellow:#f7d000;--blue:#1a8cff;--ink:#fff;--mut:#a9b8dc}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:16px 16px 48px;background:var(--navy);color:var(--ink);font:16px/1.4 system-ui,Roboto,Arial,sans-serif}
+main{max-width:520px;margin:auto;display:grid;gap:14px}
+h1{margin:0;font-size:24px}
+.sub{margin:0;color:var(--mut);font-size:14px}
+.bar{height:5px;border-radius:3px;background:linear-gradient(90deg,var(--blue) 0 33%,var(--yellow) 33% 66%,var(--red) 66%)}
+.card{background:var(--card);border-radius:14px;padding:14px;display:grid;gap:10px}
+.card h2{margin:0;font-size:13px;color:var(--yellow);text-transform:uppercase;letter-spacing:.08em}
+.pick{display:block;text-align:center;padding:16px;border-radius:10px;background:#1d3a80;border:2px dashed #5b7bc9;font-weight:600;position:relative}
+.pick.ok{border-style:solid;border-color:#2fbf71;background:#14423a}
+.vh{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+input[type=text],input[type=email],input[type=tel],textarea,select{width:100%;padding:12px;border-radius:8px;border:0;font:16px system-ui,Roboto,Arial,sans-serif;background:#f2f5ff;color:#0b1a3a}
+textarea{resize:vertical}
+details summary{cursor:pointer;font-weight:600;padding:4px 0}
+details .grid{display:grid;gap:8px;margin-top:8px}
+canvas{display:block;margin:auto;width:min(100%,340px);height:auto;border-radius:12px;background:#000}
+button{width:100%;padding:16px;border:0;border-radius:10px;font:700 17px system-ui,Roboto,Arial,sans-serif;color:#fff;background:var(--red)}
+button.alt{background:#1d3a80}
+#etat{margin:0;min-height:1.4em;color:var(--yellow);font-weight:600}
+#etat.bad{color:#ff8a8a}
+#res{display:block;margin:auto;width:min(100%,340px);height:auto;border-radius:12px}
+.hint{margin:0;color:var(--mut);font-size:14px;text-align:center}
+</style></head><body>
+<main>
+<h1>Studio Observateurs</h1>
+<div class="bar"></div>
+<p class="sub">Ajoute ton logo, ton texte et tes contacts sur une photo, prête pour TikTok.</p>
+
+<section class="card">
+<h2>1. Logo</h2>
+<label class="pick" id="pl"><span id="tl">Choisir mon logo</span><input class="vh" id="logo" type="file" accept="image/*"></label>
+</section>
+
+<section class="card">
+<h2>2. Photo</h2>
+<label class="pick" id="pp"><span id="tp">Choisir une photo</span><input class="vh" id="photo" type="file" accept="image/*"></label>
+<select id="mode" aria-label="Cadrage">
+<option value="fill">Cadrage : remplir tout l'écran</option>
+<option value="fit">Cadrage : photo entière avec fond flou</option>
+</select>
+</section>
+
+<section class="card">
+<h2>3. Texte</h2>
+<textarea id="texte" rows="3" placeholder="Écris ton texte ici"></textarea>
+</section>
+
+<section class="card">
+<details open>
+<summary>4. Contacts (en bas de l'image)</summary>
+<div class="grid">
+<input type="tel" id="c0" placeholder="Numéro, ex. +243 ...">
+<input type="email" id="c1" placeholder="Adresse e-mail">
+<input type="text" id="c2" placeholder="Facebook">
+<input type="text" id="c3" placeholder="WhatsApp">
+<input type="text" id="c4" placeholder="TikTok, ex. @nom">
+<input type="text" id="c5" placeholder="Autre plateforme">
+</div>
+</details>
+</section>
+
+<section class="card">
+<h2>Aperçu</h2>
+<canvas id="cv" width="1080" height="1920"></canvas>
+<button id="go">Terminer l'image</button>
+<p id="etat" role="status">Choisis ton logo et ta photo.</p>
+</section>
+
+<section class="card" id="out" hidden>
+<h2>Image prête</h2>
+<img id="res" alt="Image terminée">
+<p class="hint">Si un bouton ne répond pas, appuie longtemps sur l'image puis choisis « Télécharger l'image ».</p>
+<button id="share">Partager vers TikTok</button>
+<button id="save" class="alt">Enregistrer l'image</button>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('cv'),x=cv.getContext('2d'),W=1080,H=1920,NAVY='#0b1a3a',FONT='system-ui,Roboto,Arial,sans-serif';
+const CT=[
+ {id:'c0',tag:'TÉL',col:'#c8102e',fg:'#fff'},
+ {id:'c1',tag:'MAIL',col:'#f7d000',fg:'#0b1a3a'},
+ {id:'c2',tag:'FB',col:'#1877f2',fg:'#fff'},
+ {id:'c3',tag:'WA',col:'#25d366',fg:'#0b1a3a'},
+ {id:'c4',tag:'TT',col:'#fe2c55',fg:'#fff'},
+ {id:'c5',tag:'WEB',col:'#1a8cff',fg:'#fff'}
+];
+let logo=null,photo=null,blobUrl=null,fileOut=null;
+
+function msg(t,bad){const e=$('etat');e.textContent=t;e.className=bad?'bad':''}
+window.addEventListener('error',e=>msg('Erreur : '+(e.message||'inconnue'),true));
+window.addEventListener('unhandledrejection',e=>msg('Erreur : '+((e.reason&&e.reason.message)||e.reason),true));
+
+function rr(a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath()}
+
+function wrap(t,max){
+ const out=[];
+ t.split('\n').forEach(p=>{
+  let l='';
+  p.split(/\s+/).filter(Boolean).forEach(m=>{
+   const e=l?l+' '+m:m;
+   if(x.measureText(e).width<=max){l=e;return}
+   if(l)out.push(l);
+   l=m;
+   while(x.measureText(l).width>max&&l.length>1){
+    let n=l.length-1;
+    while(n>1&&x.measureText(l.slice(0,n)).width>max)n--;
+    out.push(l.slice(0,n));l=l.slice(n);
+   }
+  });
+  out.push(l);
+ });
+ return out;
+}
+
+function draw(){
+ const infos=CT.map(c=>({c,v:$(c.id).value.trim()})).filter(a=>a.v);
+ const rows=Math.ceil(infos.length/2),fh=infos.length?rows*84+44:0,ft=H-fh;
+
+ /* photo */
+ if(photo){
+  const rc=Math.max(W/photo.width,H/photo.height);
+  if($('mode').value==='fit'){
+   x.save();x.filter='blur(36px)';
+   x.drawImage(photo,(W-photo.width*rc)/2,(H-photo.height*rc)/2,photo.width*rc,photo.height*rc);
+   x.restore();
+   x.fillStyle='rgba(11,26,58,.35)';x.fillRect(0,0,W,H);
+   const rf=Math.min(W/photo.width,H/photo.height),w=photo.width*rf,h=photo.height*rf;
+   x.drawImage(photo,(W-w)/2,(H-h)/2,w,h);
+  }else{
+   x.drawImage(photo,(W-photo.width*rc)/2,(H-photo.height*rc)/2,photo.width*rc,photo.height*rc);
+  }
+ }else{
+  const g=x.createLinearGradient(0,0,W,H);g.addColorStop(0,'#1a3a82');g.addColorStop(1,NAVY);
+  x.fillStyle=g;x.fillRect(0,0,W,H);
+  x.fillStyle='rgba(255,255,255,.35)';x.font='700 56px '+FONT;x.textAlign='center';x.textBaseline='middle';
+  x.fillText('Ta photo ici',W/2,H/2-160);
+ }
+
+ /* dégradés pour la lisibilité */
+ let g=x.createLinearGradient(0,0,0,460);
+ g.addColorStop(0,'rgba(11,26,58,.8)');g.addColorStop(1,'rgba(11,26,58,0)');
+ x.fillStyle=g;x.fillRect(0,0,W,460);
+ const gt=Math.max(0,ft-1000);
+ g=x.createLinearGradient(0,gt,0,ft);
+ g.addColorStop(0,'rgba(11,26,58,0)');g.addColorStop(1,'rgba(11,26,58,.92)');
+ x.fillStyle=g;x.fillRect(0,gt,W,ft-gt);
+
+ /* logo en haut à gauche */
+ if(logo){
+  const m=250,r=Math.min(m/logo.width,m/logo.height),w=logo.width*r,h=logo.height*r;
+  x.save();x.shadowColor='rgba(0,0,0,.45)';x.shadowBlur=24;x.fillStyle='rgba(255,255,255,.95)';
+  rr(40,48,w+36,h+36,26);x.fill();x.restore();
+  x.drawImage(logo,58,66,w,h);
+ }
+
+ /* texte en bas, au milieu */
+ const t=$('texte').value.trim();
+ if(t){
+  x.textAlign='center';x.textBaseline='middle';
+  let fs=84,l;
+  for(;;){x.font='800 '+fs+'px '+FONT;l=wrap(t,940);if(l.length<=5||fs<=40)break;fs-=4}
+  const lh=fs*1.22,bh=l.length*lh,top=ft-60-bh;
+  x.fillStyle='#c8102e';x.fillRect(W/2-70,top-34,140,10);
+  x.save();x.shadowColor='rgba(0,0,0,.85)';x.shadowBlur=14;x.shadowOffsetY=3;x.fillStyle='#fff';
+  l.forEach((a,i)=>x.fillText(a,W/2,top+lh*(i+.5)));
+  x.restore();
+ }
+
+ /* contacts tout en bas */
+ if(fh){
+  x.fillStyle=NAVY;x.fillRect(0,ft,W,fh);
+  x.fillStyle='#1a8cff';x.fillRect(0,ft,360,8);
+  x.fillStyle='#f7d000';x.fillRect(360,ft,360,8);
+  x.fillStyle='#c8102e';x.fillRect(720,ft,360,8);
+  infos.forEach((a,i)=>{
+   const px=44+(i%2)*510,cy=ft+68+Math.floor(i/2)*84;
+   x.fillStyle=a.c.col;x.beginPath();x.arc(px+28,cy,28,0,Math.PI*2);x.fill();
+   x.fillStyle=a.c.fg;x.font='800 18px '+FONT;x.textAlign='center';x.textBaseline='middle';
+   x.fillText(a.c.tag,px+28,cy+1,46);
+   let f=36;x.font='600 '+f+'px '+FONT;
+   while(x.measureText(a.v).width>380&&f>20){f-=2;x.font='600 '+f+'px '+FONT}
+   x.fillStyle='#fff';x.textAlign='left';x.fillText(a.v,px+72,cy+1);
+  });
+ }
+}
+
+function load(file,cb){
+ const rd=new FileReader();
+ rd.onload=()=>{
+  const i=new Image();
+  i.onload=()=>cb(i);
+  i.onerror=()=>msg("Image illisible. Essaie une photo en JPG ou PNG.",true);
+  i.src=rd.result;
+ };
+ rd.onerror=()=>msg('Impossible de lire ce fichier.',true);
+ rd.readAsDataURL(file);
+}
+
+function keepLogo(i){
+ try{
+  const c=document.createElement('canvas'),r=Math.min(1,500/Math.max(i.width,i.height));
+  c.width=Math.round(i.width*r);c.height=Math.round(i.height*r);
+  c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+  localStorage.setItem('logo',c.toDataURL('image/png'));
+ }catch(e){}
+}
+function logoOk(t){$('pl').classList.add('ok');$('tl').textContent=t||'✓ Logo prêt (toucher pour changer)'}
+
+$('logo').onchange=e=>{
+ const f=e.target.files&&e.target.files[0];if(!f)return;
+ load(f,i=>{logo=i;keepLogo(i);logoOk();draw();msg(photo?'Vérifie l\'aperçu, puis touche « Terminer l\'image ».':'Logo ajouté. Choisis une photo.')});
+};
+$('photo').onchange=e=>{
+ const f=e.target.files&&e.target.files[0];if(!f)return;
+ load(f,i=>{photo=i;$('pp').classList.add('ok');$('tp').textContent='✓ Photo prête (toucher pour changer)';draw();msg('Vérifie l\'aperçu, puis touche « Terminer l\'image ».')});
+};
+$('texte').oninput=draw;
+$('mode').onchange=draw;
+CT.forEach(c=>{
+ const el=$(c.id);
+ try{el.value=localStorage.getItem(c.id)||''}catch(e){}
+ el.oninput=()=>{try{localStorage.setItem(c.id,el.value)}catch(e){}draw()};
+});
+let stored=null;
+try{stored=localStorage.getItem('logo')}catch(e){}
+function defLogo(){
+ if(!/^https?:$/.test(location.protocol))return;
+ const i=new Image();
+ i.onload=()=>{if(!logo){logo=i;logoOk('✓ Logo Observateurs intégré (toucher pour changer)');draw();if(!photo)msg('Choisis ta photo.')}};
+ i.src='logo.png';
+}
+if(stored){const i=new Image();i.onload=()=>{logo=i;logoOk();draw()};i.onerror=defLogo;i.src=stored}else defLogo();
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+
+function save(){
+ const a=document.createElement('a');a.href=blobUrl;a.download='publication.png';
+ document.body.appendChild(a);a.click();a.remove();
+}
+$('go').onclick=()=>{
+ if(!photo){msg("Choisis d'abord une photo.",true);return}
+ draw();
+ cv.toBlob(b=>{
+  if(!b){msg("Impossible de créer l'image.",true);return}
+  if(blobUrl)URL.revokeObjectURL(blobUrl);
+  blobUrl=URL.createObjectURL(b);
+  fileOut=new File([b],'publication.png',{type:'image/png'});
+  $('res').src=blobUrl;$('out').hidden=false;
+  msg("Traitement terminé. L'image est prête plus bas.");
+  $('out').scrollIntoView({behavior:'smooth'});
+ },'image/png');
+};
+$('share').onclick=async()=>{
+ if(!fileOut)return;
+ try{
+  if(navigator.canShare&&navigator.canShare({files:[fileOut]})){await navigator.share({files:[fileOut]});return}
+ }catch(e){if(e&&e.name==='AbortError')return}
+ save();msg("Partage indisponible. L'image est enregistrée : ouvre TikTok et ajoute-la.");
+};
+$('save').onclick=()=>{if(blobUrl){save();msg("Image enregistrée dans tes téléchargements.")}};
+draw();
+</script></body></html>
