@@ -28,12 +28,14 @@ button.alt{background:#1d3a80}
 #etat{margin:0;min-height:1.4em;color:var(--yellow);font-weight:600}
 #etat.bad{color:#ff8a8a}
 #res{display:block;margin:auto;width:min(100%,340px);height:auto;border-radius:12px}
-.hint{margin:0;color:var(--mut);font-size:14px;text-align:center}
+.hint,.tip{margin:0;color:var(--mut);font-size:14px}
+.hint{text-align:center}
+.warn{margin:0;color:#ffb3b3;font-size:14px;font-weight:600}
 </style></head><body>
 <main>
 <h1>Studio Observateurs</h1>
 <div class="bar"></div>
-<p class="sub">Ajoute ton logo, ton texte et tes contacts sur une photo, prête pour TikTok.</p>
+<p class="sub">Une photo, un nom, un texte : ton affiche est prête pour TikTok.</p>
 
 <section class="card">
 <h2>1. Logo</h2>
@@ -43,20 +45,30 @@ button.alt{background:#1d3a80}
 <section class="card">
 <h2>2. Photo</h2>
 <label class="pick" id="pp"><span id="tp">Choisir une photo</span><input class="vh" id="photo" type="file" accept="image/*"></label>
-<select id="mode" aria-label="Cadrage">
-<option value="fill">Cadrage : remplir tout l'écran</option>
-<option value="fit">Cadrage : photo entière avec fond flou</option>
+<p class="tip" id="tip">Pour que la personne passe devant le drapeau, utilise une photo détourée (sans fond). Sur beaucoup de Samsung : dans Galerie, appuie longtemps sur la personne pour la détourer, puis enregistre-la comme image.</p>
+<select id="fmt" aria-label="Format">
+<option value="9x16">Format : vertical TikTok (9:16)</option>
+<option value="4x5">Format : vertical (4:5)</option>
+<option value="1x1">Format : carré (1:1)</option>
 </select>
 </section>
 
 <section class="card">
-<h2>3. Texte</h2>
-<textarea id="texte" rows="3" placeholder="Écris ton texte ici"></textarea>
+<h2>3. Nom</h2>
+<input type="text" id="nom" placeholder="Nom de famille, ex. BOKANGA">
+<input type="text" id="prenom" placeholder="Prénoms, ex. Alex Ibeke">
+<input type="text" id="fonction" placeholder="Fonction, ex. Communicateur national">
+</section>
+
+<section class="card">
+<h2>4. Texte</h2>
+<textarea id="texte" rows="4" placeholder="Écris ton texte ici"></textarea>
+<p class="warn" id="warn" hidden>Texte trop long : raccourcis-le ou choisis le format vertical TikTok (9:16).</p>
 </section>
 
 <section class="card">
 <details open>
-<summary>4. Contacts (en bas de l'image)</summary>
+<summary>5. Contacts (en bas de l'image)</summary>
 <div class="grid">
 <input type="tel" id="c0" placeholder="Numéro, ex. +243 ...">
 <input type="email" id="c1" placeholder="Adresse e-mail">
@@ -72,7 +84,7 @@ button.alt{background:#1d3a80}
 <h2>Aperçu</h2>
 <canvas id="cv" width="1080" height="1920"></canvas>
 <button id="go">Terminer l'image</button>
-<p id="etat" role="status">Choisis ton logo et ta photo.</p>
+<p id="etat" role="status">Choisis ta photo.</p>
 </section>
 
 <section class="card" id="out" hidden>
@@ -85,7 +97,9 @@ button.alt{background:#1d3a80}
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const cv=$('cv'),x=cv.getContext('2d'),W=1080,H=1920,NAVY='#0b1a3a',FONT='system-ui,Roboto,Arial,sans-serif';
+const cv=$('cv'),x=cv.getContext('2d'),FONT='system-ui,Roboto,Arial,sans-serif';
+const FMT={'9x16':[1080,1920],'4x5':[1080,1350],'1x1':[1080,1080]};
+let W=1080,H=1920;
 const CT=[
  {id:'c0',tag:'TÉL',col:'#c8102e',fg:'#fff'},
  {id:'c1',tag:'MAIL',col:'#f7d000',fg:'#0b1a3a'},
@@ -94,13 +108,16 @@ const CT=[
  {id:'c4',tag:'TT',col:'#fe2c55',fg:'#fff'},
  {id:'c5',tag:'WEB',col:'#1a8cff',fg:'#fff'}
 ];
-let logo=null,photo=null,blobUrl=null,fileOut=null;
+const KEEP=['nom','prenom','fonction','fmt'];
+let logo=null,photo=null,cut=false,blobUrl=null,fileOut=null;
 
 function msg(t,bad){const e=$('etat');e.textContent=t;e.className=bad?'bad':''}
 window.addEventListener('error',e=>msg('Erreur : '+(e.message||'inconnue'),true));
 window.addEventListener('unhandledrejection',e=>msg('Erreur : '+((e.reason&&e.reason.message)||e.reason),true));
 
 function rr(a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath()}
+function star(cx,cy,R){const r=R*0.382;x.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,d=i%2?r:R;x.lineTo(cx+d*Math.cos(a),cy+d*Math.sin(a))}x.closePath();x.fill()}
+function fitSize(t,w,start,maxW,min){let s=start;x.font=w+' '+s+'px '+FONT;while(x.measureText(t).width>maxW&&s>min){s-=2;x.font=w+' '+s+'px '+FONT}return s}
 
 function wrap(t,max){
  const out=[];
@@ -122,68 +139,131 @@ function wrap(t,max){
  return out;
 }
 
+function drawFlag(){
+ let g=x.createLinearGradient(0,0,W,H);
+ g.addColorStop(0,'#0a86ee');g.addColorStop(1,'#0a58b8');
+ x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.save();x.lineCap='butt';
+ x.beginPath();x.moveTo(-0.1*W,0.80*H);x.lineTo(1.1*W,0.22*H);
+ x.strokeStyle='#f7d000';x.lineWidth=W*0.20;x.stroke();
+ x.strokeStyle='#d8142b';x.lineWidth=W*0.145;x.stroke();
+ x.restore();
+ x.fillStyle='#f7d000';star(W*0.13,H*0.085,W*0.075);
+ g=x.createRadialGradient(W*0.78,H*0.12,10,W*0.78,H*0.12,W*0.6);
+ g.addColorStop(0,'rgba(255,255,255,.28)');g.addColorStop(1,'rgba(255,255,255,0)');
+ x.fillStyle=g;x.fillRect(0,0,W,H);
+}
+
+function drawPanelPhoto(bx,by,bw,bh){
+ const oc=document.createElement('canvas');oc.width=bw;oc.height=bh;
+ const o=oc.getContext('2d');
+ const r=Math.max(bw/photo.width,bh/photo.height);
+ o.drawImage(photo,(bw-photo.width*r)/2,(bh-photo.height*r)*0.25,photo.width*r,photo.height*r);
+ o.globalCompositeOperation='destination-in';
+ let g=o.createLinearGradient(0,0,bw,0);
+ g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.14,'rgba(0,0,0,1)');g.addColorStop(.82,'rgba(0,0,0,1)');g.addColorStop(1,'rgba(0,0,0,0)');
+ o.fillStyle=g;o.fillRect(0,0,bw,bh);
+ g=o.createLinearGradient(0,0,0,bh);
+ g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.12,'rgba(0,0,0,1)');g.addColorStop(1,'rgba(0,0,0,1)');
+ o.fillStyle=g;o.fillRect(0,0,bw,bh);
+ x.drawImage(oc,bx,by);
+}
+
 function draw(){
+ const m=40;
  const infos=CT.map(c=>({c,v:$(c.id).value.trim()})).filter(a=>a.v);
- const rows=Math.ceil(infos.length/2),fh=infos.length?rows*84+44:0,ft=H-fh;
+ const rows=Math.ceil(infos.length/2),fh=infos.length?rows*84+44:0,CB=H-fh;
+ const colX=Math.round(W*0.60),colW=W-m-colX;
+ const nom=$('nom').value.trim().toUpperCase(),pre=$('prenom').value.trim(),fon=$('fonction').value.trim();
+ const hasName=!!(nom||pre||fon);
 
- /* photo */
+ drawFlag();
+
+ /* plaque du nom : mesures */
+ const pillH=54,pad=40,plW=colX-16;
+ let plTop=CB,plBottom=CB,plH=0,nomFs=0,preFs=0;
+ if(hasName){
+  if(nom)nomFs=fitSize(nom,'italic 900',Math.round(W*0.078),plW-pad*2-10,34);
+  if(pre)preFs=fitSize(pre,'italic 800',Math.round(W*0.06),plW-pad*2-10,28);
+  plH=24+(nom?nomFs*1.08:0)+(pre?preFs*1.12:0)+(fon?pillH/2+14:14);
+  plBottom=CB-(fon?pillH/2+26:26);
+  plTop=plBottom-plH;
+ }
+
+ /* personne ou photo */
+ const pTop=Math.round(H*0.17),pBottom=hasName?Math.round(plTop+plH*0.5):CB-10;
+ const pW=Math.round(W*0.66),pH=Math.max(200,pBottom-pTop);
  if(photo){
-  const rc=Math.max(W/photo.width,H/photo.height);
-  if($('mode').value==='fit'){
-   x.save();x.filter='blur(36px)';
-   x.drawImage(photo,(W-photo.width*rc)/2,(H-photo.height*rc)/2,photo.width*rc,photo.height*rc);
-   x.restore();
-   x.fillStyle='rgba(11,26,58,.35)';x.fillRect(0,0,W,H);
-   const rf=Math.min(W/photo.width,H/photo.height),w=photo.width*rf,h=photo.height*rf;
-   x.drawImage(photo,(W-w)/2,(H-h)/2,w,h);
-  }else{
-   x.drawImage(photo,(W-photo.width*rc)/2,(H-photo.height*rc)/2,photo.width*rc,photo.height*rc);
-  }
+  if(cut){
+   const r=Math.min(pW/photo.width,pH/photo.height),w=photo.width*r,h=photo.height*r;
+   x.save();x.shadowColor='rgba(0,0,0,.35)';x.shadowBlur=28;x.shadowOffsetX=6;
+   x.drawImage(photo,(pW-w)/2,pTop+pH-h,w,h);x.restore();
+  }else drawPanelPhoto(0,pTop,pW,pH);
  }else{
-  const g=x.createLinearGradient(0,0,W,H);g.addColorStop(0,'#1a3a82');g.addColorStop(1,NAVY);
-  x.fillStyle=g;x.fillRect(0,0,W,H);
-  x.fillStyle='rgba(255,255,255,.35)';x.font='700 56px '+FONT;x.textAlign='center';x.textBaseline='middle';
-  x.fillText('Ta photo ici',W/2,H/2-160);
+  x.fillStyle='rgba(255,255,255,.7)';x.font='700 48px '+FONT;x.textAlign='center';x.textBaseline='middle';
+  x.fillText('Ta photo ici',pW/2,pTop+pH/2);
  }
 
- /* dégradés pour la lisibilité */
- let g=x.createLinearGradient(0,0,0,460);
- g.addColorStop(0,'rgba(11,26,58,.8)');g.addColorStop(1,'rgba(11,26,58,0)');
- x.fillStyle=g;x.fillRect(0,0,W,460);
- const gt=Math.max(0,ft-1000);
- g=x.createLinearGradient(0,gt,0,ft);
- g.addColorStop(0,'rgba(11,26,58,0)');g.addColorStop(1,'rgba(11,26,58,.92)');
- x.fillStyle=g;x.fillRect(0,gt,W,ft-gt);
-
- /* logo en haut à gauche */
+ /* logo + devise à droite */
+ let ty=m;
  if(logo){
-  const m=250,r=Math.min(m/logo.width,m/logo.height),w=logo.width*r,h=logo.height*r;
-  x.save();x.shadowColor='rgba(0,0,0,.45)';x.shadowBlur=24;x.fillStyle='rgba(255,255,255,.95)';
-  rr(40,48,w+36,h+36,26);x.fill();x.restore();
-  x.drawImage(logo,58,66,w,h);
+  const LS=Math.round(W*0.2),r=Math.min(LS/logo.width,LS/logo.height),w=logo.width*r,h=logo.height*r,bw=w+28,lx=colX+(colW-bw)/2;
+  x.save();x.shadowColor='rgba(0,0,0,.4)';x.shadowBlur=22;x.fillStyle='rgba(255,255,255,.96)';rr(lx,m,bw,h+28,24);x.fill();x.restore();
+  x.drawImage(logo,lx+14,m+14,w,h);
+  ty=m+h+28+16;
  }
+ const tag='Informer • Analyser • Éclairer';
+ const tfs=fitSize(tag,'italic 700',28,colW,16);
+ x.save();x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.shadowColor='rgba(0,0,0,.6)';x.shadowBlur=8;
+ x.fillText(tag,colX+colW/2,ty+tfs*0.7);x.restore();
+ ty+=tfs*1.4+18;
 
- /* texte en bas, au milieu */
- const t=$('texte').value.trim();
- if(t){
-  x.textAlign='center';x.textBaseline='middle';
-  let fs=84,l;
-  for(;;){x.font='800 '+fs+'px '+FONT;l=wrap(t,940);if(l.length<=5||fs<=40)break;fs-=4}
-  const lh=fs*1.22,bh=l.length*lh,top=ft-60-bh;
-  x.fillStyle='#c8102e';x.fillRect(W/2-70,top-34,140,10);
-  x.save();x.shadowColor='rgba(0,0,0,.85)';x.shadowBlur=14;x.shadowOffsetY=3;x.fillStyle='#fff';
-  l.forEach((a,i)=>x.fillText(a,W/2,top+lh*(i+.5)));
-  x.restore();
+ /* texte à droite */
+ const t=$('texte').value.trim();let over=false;
+ const pnB=CB-26;
+ if(t&&pnB-ty>120){
+  const ip=24,tw=colW-ip*2,th=pnB-ty-ip*2-14;
+  let fs=40,L=[];
+  for(;fs>=22;fs-=2){x.font='600 '+fs+'px '+FONT;L=wrap(t,tw);if(L.length*fs*1.3<=th)break}
+  if(fs<22){
+   fs=22;x.font='600 22px '+FONT;L=wrap(t,tw);
+   const mx=Math.max(1,Math.floor(th/(22*1.3)));
+   if(L.length>mx){L=L.slice(0,mx);L[mx-1]=L[mx-1].replace(/.{0,2}$/,'')+'…';over=true}
+  }
+  const lh=fs*1.3,ph=Math.min(pnB-ty,L.length*lh+ip*2+14);
+  x.save();x.fillStyle='rgba(8,24,70,.86)';rr(colX,ty,colW,ph,26);x.fill();
+  x.fillStyle='#c8102e';x.fillRect(colX+ip,ty+ip-6,64,6);
+  x.fillStyle='#fff';x.textAlign='left';x.textBaseline='middle';x.font='600 '+fs+'px '+FONT;
+  L.forEach((a,i)=>x.fillText(a,colX+ip,ty+ip+14+lh*(i+.5)));x.restore();
+ }
+ $('warn').hidden=!over;
+
+ /* plaque du nom : dessin */
+ if(hasName){
+  let g=x.createLinearGradient(0,plTop,plW,plBottom);g.addColorStop(0,'#0a2a8f');g.addColorStop(1,'#1a47d8');
+  x.save();x.shadowColor='rgba(0,0,0,.4)';x.shadowBlur=24;x.fillStyle=g;rr(-40,plTop,plW+40,plH,30);x.fill();x.restore();
+  x.fillStyle='#f7d000';x.fillRect(0,plTop,12,plH);x.fillStyle='#c8102e';x.fillRect(12,plTop,8,plH);
+  x.textAlign='left';x.textBaseline='middle';x.fillStyle='#fff';
+  let cy=plTop+24;
+  if(nom){x.font='italic 900 '+nomFs+'px '+FONT;x.fillText(nom,pad+10,cy+nomFs*0.5);cy+=nomFs*1.08}
+  if(pre){x.font='italic 800 '+preFs+'px '+FONT;x.fillText(pre,pad+10,cy+preFs*0.52)}
+  if(fon){
+   fitSize(fon,'italic 800',30,plW-pad*2-60,18);
+   const bw2=x.measureText(fon).width+48,by2=plBottom-pillH/2;
+   g=x.createLinearGradient(0,by2,0,by2+pillH);g.addColorStop(0,'#ffe14a');g.addColorStop(1,'#f2b600');
+   x.save();x.shadowColor='rgba(0,0,0,.35)';x.shadowBlur=12;x.fillStyle=g;rr(pad+10,by2,bw2,pillH,pillH/2);x.fill();x.restore();
+   x.fillStyle='#0b1a3a';x.fillText(fon,pad+10+24,by2+pillH/2+1);
+  }
  }
 
  /* contacts tout en bas */
  if(fh){
-  x.fillStyle=NAVY;x.fillRect(0,ft,W,fh);
-  x.fillStyle='#1a8cff';x.fillRect(0,ft,360,8);
-  x.fillStyle='#f7d000';x.fillRect(360,ft,360,8);
-  x.fillStyle='#c8102e';x.fillRect(720,ft,360,8);
+  x.fillStyle='#0b1a3a';x.fillRect(0,CB,W,fh);
+  x.fillStyle='#1a8cff';x.fillRect(0,CB,360,8);
+  x.fillStyle='#f7d000';x.fillRect(360,CB,360,8);
+  x.fillStyle='#c8102e';x.fillRect(720,CB,360,8);
   infos.forEach((a,i)=>{
-   const px=44+(i%2)*510,cy=ft+68+Math.floor(i/2)*84;
+   const px=44+(i%2)*510,cy=CB+68+Math.floor(i/2)*84;
    x.fillStyle=a.c.col;x.beginPath();x.arc(px+28,cy,28,0,Math.PI*2);x.fill();
    x.fillStyle=a.c.fg;x.font='800 18px '+FONT;x.textAlign='center';x.textBaseline='middle';
    x.fillText(a.c.tag,px+28,cy+1,46);
@@ -192,6 +272,18 @@ function draw(){
    x.fillStyle='#fff';x.textAlign='left';x.fillText(a.v,px+72,cy+1);
   });
  }
+}
+
+function setFmt(){const f=FMT[$('fmt').value]||FMT['9x16'];W=f[0];H=f[1];cv.width=W;cv.height=H;draw()}
+
+function detectCut(img){
+ try{
+  const c=document.createElement('canvas');c.width=40;c.height=40;
+  const g=c.getContext('2d');g.drawImage(img,0,0,40,40);
+  const d=g.getImageData(0,0,40,40).data;let n=0;
+  for(let i=3;i<d.length;i+=4)if(d[i]<200)n++;
+  return n>40*40*0.04;
+ }catch(e){return false}
 }
 
 function load(file,cb){
@@ -222,21 +314,32 @@ $('logo').onchange=e=>{
 };
 $('photo').onchange=e=>{
  const f=e.target.files&&e.target.files[0];if(!f)return;
- load(f,i=>{photo=i;$('pp').classList.add('ok');$('tp').textContent='✓ Photo prête (toucher pour changer)';draw();msg('Vérifie l\'aperçu, puis touche « Terminer l\'image ».')});
+ load(f,i=>{
+  photo=i;cut=detectCut(i);
+  $('pp').classList.add('ok');$('tp').textContent='✓ Photo prête (toucher pour changer)';
+  draw();
+  msg(cut?'Photo détourée : la personne passe devant le drapeau.':'Photo avec fond : elle est fondue dans le drapeau. Une photo détourée donne un meilleur résultat.');
+ });
 };
-$('texte').oninput=draw;
-$('mode').onchange=draw;
+['texte'].concat(KEEP.filter(k=>k!=='fmt')).forEach(id=>{
+ const el=$(id);
+ if(id!=='texte'){try{el.value=localStorage.getItem(id)||''}catch(e){}}
+ el.oninput=()=>{if(id!=='texte'){try{localStorage.setItem(id,el.value)}catch(e){}}draw()};
+});
 CT.forEach(c=>{
  const el=$(c.id);
  try{el.value=localStorage.getItem(c.id)||''}catch(e){}
  el.oninput=()=>{try{localStorage.setItem(c.id,el.value)}catch(e){}draw()};
 });
+try{const f=localStorage.getItem('fmt');if(f&&FMT[f])$('fmt').value=f}catch(e){}
+$('fmt').onchange=()=>{try{localStorage.setItem('fmt',$('fmt').value)}catch(e){}setFmt()};
+
 let stored=null;
 try{stored=localStorage.getItem('logo')}catch(e){}
 function defLogo(){
  if(!/^https?:$/.test(location.protocol))return;
  const i=new Image();
- i.onload=()=>{if(!logo){logo=i;logoOk('✓ Logo Observateurs intégré (toucher pour changer)');draw();if(!photo)msg('Choisis ta photo.')}};
+ i.onload=()=>{if(!logo){logo=i;logoOk('✓ Logo Observateurs intégré (toucher pour changer)');draw()}};
  i.src='logo.png';
 }
 if(stored){const i=new Image();i.onload=()=>{logo=i;logoOk();draw()};i.onerror=defLogo;i.src=stored}else defLogo();
@@ -267,5 +370,5 @@ $('share').onclick=async()=>{
  save();msg("Partage indisponible. L'image est enregistrée : ouvre TikTok et ajoute-la.");
 };
 $('save').onclick=()=>{if(blobUrl){save();msg("Image enregistrée dans tes téléchargements.")}};
-draw();
+setFmt();
 </script></body></html>
